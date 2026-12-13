@@ -5,6 +5,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Button, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { ApprovalCardInput } from '@deepseek-ai/dsh-client-ui-approval/client'
 import { normalizeRejectMessage } from '../shared.ts'
 import { commandOf, type UseChat } from './command.ts'
 import type { PendingApprovalView } from './pending.ts'
@@ -34,6 +35,7 @@ export function setRecordReject(next: RecordRejectFn | undefined): void {
 
 /** conversation.composer 交给本插件的最小 props. */
 export interface RejectPanelProps {
+  renderFactorySlot: (name: 'conversation.approval.card', props: ApprovalCardInput) => ReactNode
   /** 选中的原生审批. */
   matched: PendingApprovalView
   /** 本插件 locale 命名空间. */
@@ -68,6 +70,7 @@ export function RejectPanel(props: RejectPanelProps) {
     <RejectFlow
       key={approval.key}
       pending={approval}
+      renderFactorySlot={props.renderFactorySlot}
       detail={detail}
       reason={reason}
       t={props.t}
@@ -75,7 +78,8 @@ export function RejectPanel(props: RejectPanelProps) {
   )
 }
 
-function RejectFlow({ pending, detail, reason, t }: {
+function RejectFlow({ pending, detail, reason, t, renderFactorySlot }: {
+  renderFactorySlot: RejectPanelProps['renderFactorySlot']
   pending: PendingApprovalView
   detail: ReactNode
   reason: string | undefined
@@ -87,8 +91,6 @@ function RejectFlow({ pending, detail, reason, t }: {
   const noteRef = useRef<HTMLTextAreaElement>(null)
   const active = useRef(true)
   const waiting = useRef(false)
-  const composing = useRef(false)
-  const compositionEnded = useRef(false)
 
   useEffect(() => {
     active.current = true
@@ -100,16 +102,24 @@ function RejectFlow({ pending, detail, reason, t }: {
     noteRef.current?.focus()
   }, [phase])
 
-  const answerable = pending.answerable !== false
-
-  const answer = (outcome: 'allowed-once' | 'rejected', run?: () => Promise<void>): void => {
+  const confirmReject = (): void => {
     if (waiting.current || pending.answerable === false) return
     waiting.current = true
     setBusy(true)
     void (async () => {
       try {
-        if (run !== undefined) await run()
-        await pending.answer(outcome)
+        const message = normalizeRejectMessage(note)
+        if (message !== undefined) {
+          try {
+            await recordReject({
+              sessionId: pending.sessionId, toolName: pending.toolName, message,
+              ...pending.callId === undefined ? {} : { callId: pending.callId },
+            })
+          } catch {
+            // 留言通道不可用时仍提交拒绝.
+          }
+        }
+        if (active.current && pending.answerable !== false) await pending.answer('rejected')
       } catch {
         if (!active.current || pending.answerable === false) return
         waiting.current = false
@@ -118,42 +128,10 @@ function RejectFlow({ pending, detail, reason, t }: {
     })()
   }
 
-  const confirmReject = (): void => {
-    const message = normalizeRejectMessage(note)
-    answer('rejected', message === undefined ? undefined : async () => {
-      try {
-        await recordReject({
-          sessionId: pending.sessionId,
-          toolName: pending.toolName,
-          message,
-          ...pending.callId === undefined ? {} : { callId: pending.callId },
-        })
-      } catch {
-        // Host 没记下描述时仍然拒绝, 避免把用户已经做出的拒绝卡住.
-      }
-    })
-  }
-
   const onNoteKey = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (event.key !== 'Enter' || (!event.metaKey && !event.ctrlKey)) return
+    if (event.key !== 'Enter' || (!event.metaKey && !event.ctrlKey) || event.nativeEvent.isComposing) return
     event.preventDefault()
     confirmReject()
-  }
-
-  const keydown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (phase !== 'ask') return
-    const element = event.target as Element
-    if (event.defaultPrevented || !event.currentTarget.contains(document.activeElement)
-      || element.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]') !== null) return
-    if (event.key !== 'Enter' && event.key !== 'Escape') return
-    if (event.key === 'Enter' && element.closest('button, a[href], [role="button"]') !== null) return
-    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
-    event.preventDefault()
-    event.stopPropagation()
-    // oxlint-disable-next-line typescript/no-deprecated -- IME 229 covers engines without isComposing.
-    if (event.repeat || composing.current || compositionEnded.current || event.nativeEvent.isComposing || event.keyCode === 229) return
-    if (event.key === 'Enter') answer('allowed-once')
-    else setPhase('reject')
   }
 
   if (phase === 'reject') {
@@ -191,43 +169,12 @@ function RejectFlow({ pending, detail, reason, t }: {
     )
   }
 
-  return (
-    <div
-      className="drm-root"
-      data-approval-key={pending.key}
-      aria-busy={busy}
-      onKeyDown={keydown}
-      onKeyUpCapture={() => { compositionEnded.current = false }}
-      onCompositionStartCapture={() => { composing.current = true }}
-      onCompositionEndCapture={() => { composing.current = false; compositionEnded.current = true }}
-    >
-      <div className="drm-card">
-        <div className="drm-strip">
-          <StateDot state={busy ? 'ongoing' : 'warning'} />
-          {t('waiting')}
-        </div>
-        <div className="drm-body" data-approval-scroll="" tabIndex={0} role="group" aria-label={t('detail.aria')}>
-          <div className="drm-headline">{reason ?? t('escalation', { toolName: pending.toolName })}</div>
-          {detail !== null && <div className="drm-command">{detail}</div>}
-        </div>
-        <div className="drm-actions">
-          <Button
-            variant="outline"
-            className="drm-reject"
-            disabled={busy || !answerable}
-            onClick={() => { setPhase('reject') }}
-          >
-            {t('reject')}
-          </Button>
-          <Button
-            variant="primary"
-            disabled={busy || !answerable}
-            onClick={() => { answer('allowed-once') }}
-          >
-            {t('allowOnce')}
-          </Button>
-        </div>
-      </div>
-    </div>
-  )
+  return renderFactorySlot('conversation.approval.card', {
+    requestKey: pending.key,
+    title: reason ?? t('escalation', { toolName: pending.toolName }),
+    ...pending.callId === undefined ? {} : { callId: pending.callId },
+    canAnswer: () => pending.answerable !== false,
+    onAllow: () => pending.answer('allowed-once'),
+    onReject: async () => { setPhase('reject') },
+  })
 }

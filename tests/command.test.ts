@@ -7,9 +7,9 @@ function snapshot(nodes: unknown[]): unknown {
   return { nodes: { values: () => nodes } }
 }
 
-const toolCall = (callId: string, argsRaw: string) => ({
+const toolCall = (callId: string, argsRaw: string, name = 'bash', phase = 'start') => ({
   kind: 'tool-call',
-  data: { root: { callId, argsRaw } },
+  data: { root: { callId, argsRaw, name, phase } },
 })
 
 describe('commandOf', () => {
@@ -18,6 +18,14 @@ describe('commandOf', () => {
       commandOf(snapshot([toolCall('call-1', '{"command":"ls -la"}')]), 'call-1'),
       'ls -la',
     )
+  })
+
+  it('忽略已结束的调用, 从当前 terminal_send 中取输入', () => {
+    const nodes = [
+      toolCall('c', '{"command":"old"}', 'bash', 'end'),
+      toolCall('c', '{"text":"pwd","command":"unused"}', 'terminal_send'),
+    ]
+    assert.equal(commandOf(snapshot(nodes), 'c'), 'pwd')
   })
 
   it('ignores other calls and non-tool nodes', () => {

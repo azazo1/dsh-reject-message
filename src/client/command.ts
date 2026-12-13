@@ -12,8 +12,6 @@ export type ChatSelector = (snapshot: unknown) => string | undefined
 /** Session scope 的 useChat hook: 订阅 chat 快照并跑选择器. */
 export type UseChat = (select: ChatSelector) => string | undefined
 
-const COMMAND_ARGS_KEY = 'command'
-
 /**
  * 从 chat 快照里取与本次审批关联的工具调用命令.
  * 结构与 `@deepseek-ai/dsh-client-ui-chat` 的 ApprovalCommand 一致; 取不到就
@@ -37,11 +35,12 @@ export function commandOf(snapshot: unknown, callId: string): string | undefined
     if (typeof root !== 'object' || root === null) continue
     const call = root as Record<string, unknown>
     // 带 kind 的 root 不是工具调用节点本身.
-    if (call.callId !== callId || 'kind' in call) continue
+    if (call.callId !== callId || 'kind' in call || call.phase !== 'start') continue
     if (typeof call.argsRaw !== 'string') return undefined
     try {
       const args = JSON.parse(call.argsRaw) as Record<string, unknown>
-      return typeof args[COMMAND_ARGS_KEY] === 'string' ? args[COMMAND_ARGS_KEY] : undefined
+      const command = call.name === 'terminal_send' ? args.text : args.command
+      return typeof command === 'string' && command.length > 0 ? command : undefined
     } catch {
       return undefined
     }

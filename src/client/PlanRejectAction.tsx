@@ -8,10 +8,11 @@
 
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { SessionStatusSnapshot, UseSessionStatus } from '@deepseek-ai/dsh-client-ui-session-status/client'
 import { normalizeRejectMessage } from '../shared.ts'
 import type { RejectMessageKey } from './locales.ts'
-import { planReviewPending } from './plan-pending.ts'
-import { keepPlanningAnswer, type PendingPlanReviewView } from './pending.ts'
+import { planReviewPending, submitPlanFeedback } from './plan-pending.ts'
+import type { PendingPlanReviewView } from './pending.ts'
 
 /** 原生审查卡收窄后的视图, 只列本入口用到的字段. */
 export interface PlanReviewView {
@@ -25,6 +26,8 @@ export interface PlanReviewView {
 
 /** conversation.plan-review.actions 交给本插件 entry 的 owner 份额. */
 export interface PlanRejectActionProps {
+  sessionId: string
+  useSessionStatus: UseSessionStatus
   /** 原生收窄后的审查视图. */
   review: PlanReviewView
   /** 审查卡的渲染身份, 与 pending.key 一致. */
@@ -39,7 +42,9 @@ export interface PlanRejectActionProps {
  */
 export function PlanRejectAction(props: PlanRejectActionProps) {
   const decline = props.review.decline
-  const pending = planReviewPending(props.requestKey)
+  const pending = props.useSessionStatus((status: SessionStatusSnapshot) => planReviewPending(
+    status.get(props.sessionId)?.pendingInteraction, props.sessionId, props.requestKey, props.review.id,
+  ))
   if (decline === undefined || pending === undefined) return null
   return (
     <PlanRejectDialog
@@ -73,11 +78,8 @@ function PlanRejectDialog({ reviewId, declineLabel, pending, t }: {
     const message = normalizeRejectMessage(note)
     void (async () => {
       try {
-        // 与原生 PlanReviewPanel 一致: rpc 通道答完后卡片不会自动撤下, 需要 dismiss.
-        const remote = pending.snapshot?.().channel === 'rpc'
-        await pending.answer(keepPlanningAnswer(reviewId, declineLabel, message))
+        await submitPlanFeedback(pending, reviewId, declineLabel, message)
         setOpen(false)
-        if (remote) await pending.dismiss()
       } catch (cause) {
         waiting.current = false
         setBusy(false)

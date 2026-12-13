@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
+import assert from 'node:assert/strict'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const pluginId = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name
@@ -51,8 +52,39 @@ const exports = handoff.factory((spec) => {
 if (typeof exports.apply !== 'function') {
   throw new Error('factory did not export apply')
 }
-if (!Array.isArray(exports.inject) || !exports.inject.includes('slots') || !exports.inject.includes('remote')) {
+if (!Array.isArray(exports.inject) || !['slots', 'remote', 'uiSession.sessionStatus'].every(key => exports.inject.includes(key))) {
   throw new Error(`unexpected inject: ${JSON.stringify(exports.inject)}`)
 }
 
+const slots = new Map()
+const effects = []
+exports.apply({
+  logger: { info() {}, warn() {} },
+  locale: { register: () => () => {}, resolveText: text => text.en },
+  remote: { $mount: async () => () => {} },
+  reflect: { get: () => ({}) },
+  slots: {
+    inject: (_, run) => run(),
+    register: (options, render) => slots.set(options.name, { options, render }),
+  },
+  effect: run => effects.push(run()),
+})
+const composer = slots.get('conversation.composer')
+const approval = { key: 'k', sessionId: 's', toolName: 'bash', kind: 'approval', answer() {} }
+assert.equal(composer.options.select({ pendingInteraction: approval }), approval)
+const plan = {
+  key: 'p', sessionId: 's', kind: 'plan-review', answer() {}, dismiss() {},
+  questions: [{ id: 'q', detail: '# Plan', intent: { kind: 'plan-review', approve: 'a' }, options: [{ label: 'a' }, { label: 'b' }] }],
+}
+assert.equal(composer.options.select({ pendingInteraction: plan }), null)
+const status = new Map([['s', { pendingInteraction: plan }]])
+const props = {
+  sessionId: 's', requestKey: 'p', useSessionStatus: select => select(status),
+  review: { id: 'q', approve: { label: 'a' }, decline: { label: 'b' } },
+}
+const action = slots.get('conversation.plan-review.actions')
+assert.equal(action.render(props).props.pending, plan)
+status.clear()
+assert.equal(action.render(props), null)
+for (const dispose of await Promise.all(effects)) dispose?.()
 console.log('dsh-reject-message: client loader registration ok')

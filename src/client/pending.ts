@@ -3,6 +3,8 @@
  * 不依赖 ui-approval / ui-user-questions 的 class 身份, 避免跨包 instanceof 失效.
  */
 
+import type { ApprovalCardInput } from '@deepseek-ai/dsh-client-ui-approval/client'
+
 /** 原生审批 composer 实际用到的字段. */
 export interface PendingApprovalView {
   /** 会话 pending-interaction 的域标记. */
@@ -14,7 +16,7 @@ export interface PendingApprovalView {
   /** 请求提权的工具. */
   readonly toolName: string
   /** 关联工具调用, 原生审批有时不带. */
-  readonly callId?: string
+  readonly callId?: ApprovalCardInput['callId']
   /** 原生审批展示的原因. */
   readonly reason?: string
   /** 请求方给出的本地化原因, 原生卡优先展示它. */

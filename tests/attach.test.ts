@@ -4,6 +4,7 @@ import type { ToolExecution, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import { prependRejectContent, attachRejectMessage } from '../src/attach.ts'
 import { formatRejectNote } from '../src/shared.ts'
 import { RejectMessageStore } from '../src/store.ts'
+import { selectApproval } from '../src/client/pending.ts'
 
 function exec(partial: { sessionId?: string, name?: string, callId?: string }): ToolExecution {
   return {
@@ -11,7 +12,7 @@ function exec(partial: { sessionId?: string, name?: string, callId?: string }): 
     callId: (partial.callId ?? 'c1') as ToolExecution['callId'],
     agent: partial.sessionId === undefined
       ? undefined
-      : { session: { id: partial.sessionId } },
+      : { id: partial.sessionId },
   } as unknown as ToolExecution
 }
 
@@ -45,6 +46,26 @@ describe('prependRejectContent', () => {
 })
 
 describe('attachRejectMessage', () => {
+  for (const name of ['browser_acquire', 'browser_open']) {
+    it(`${name} 不依赖命令字段, 留言只交给对应的工具结果一次`, () => {
+      const pending = selectApproval({
+        kind: 'approval', key: 'a', toolName: name, sessionId: 's', callId: 'c', answer: async () => {},
+      })
+      assert.ok(pending)
+      const store = new RejectMessageStore(1000)
+      store.put(store.key(pending.sessionId, pending.toolName, pending.callId), 'note')
+      const call = exec({ sessionId: 's', name, callId: 'c' })
+      const result = failure('denied')
+      const decision = { kind: 'accept' as const }
+      const attached = attachRejectMessage(store, call, result, decision)
+      assert.ok(attached.kind === 'accept' && attached.content)
+      const note = formatRejectNote(name, 'note')
+      assert.deepEqual(attached.content, prependRejectContent(result.content, note))
+      assert.deepEqual(attached.additionalContexts?.[0]?.content, [{ type: 'text', text: note }])
+      assert.equal(attachRejectMessage(store, call, result, decision), decision)
+    })
+  }
+
   it('returns the downstream decision when nothing is stored', () => {
     const store = new RejectMessageStore(1000)
     const downstream = { kind: 'accept' as const }
@@ -71,6 +92,10 @@ describe('attachRejectMessage', () => {
     assert.equal(text.text.startsWith(formatRejectNote('bash', 'stay in workspace')), true)
     assert.equal(text.text.includes('the user rejected tool "bash"'), true)
     assert.equal(attached.additionalContexts?.length, 1)
+    const context = attached.additionalContexts?.[0]
+    assert.equal(context?.role, 'user')
+    assert.equal(context?.source.kind, 'dsh-reject-message')
+    assert.deepEqual(context?.content, [{ type: 'text', text: formatRejectNote('bash', 'stay in workspace') }])
   })
 
   it('rewrites the host final tail even without a description', () => {

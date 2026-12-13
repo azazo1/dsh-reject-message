@@ -8,6 +8,8 @@ plan 审查卡原生没有拒绝输入框. 本插件不重画这张卡: 卡片, 
 
 ## 效果
 
+适用于走标准工具审批卡且会产生工具结果的调用, 包括 `browser_acquire` 和 `browser_open`. 没有命令字段时仍显示审批理由和拒绝输入框. 自动拒绝或普通问答不经过这张卡.
+
 - 提权卡片的等待条, 标题, 工具详情, "拒绝" / "允许一次" 都用原生原子组件与原生窗口排布, Enter 允许一次, Escape 进入拒绝窗口.
 - 点拒绝不会立刻结束审批, 而是进入拒绝窗口, 仍展示原来的原因和命令, 并多一个描述输入框.
 - 确认拒绝后, Host 把描述插到该次工具错误结果的开头, 并挂一条 plugin additionalContext.
@@ -39,7 +41,7 @@ dsh plugin --profile web add "link:$(pwd)"
 
 桌面端装进 `desktop` profile. 它由 Electron 应用独占管理, `dsh plugin` 会拒绝 `--profile desktop`, 所以要用应用内的插件管理器: 在插件页的安装入口填上面命令里对应的包名或本地目录. 装上后重启应用, 窗口刷新一次.
 
-引擎版本线要求 `@deepseek-ai/dsh-*` 不低于 `0.2.0-rc.1`, 且仍在 `0.2.x` 上 (peerDependencies 与 devDependencies 都写作 `>=0.2.0-rc.1 <0.3.0`). 更早的引擎线装不上这个版本.
+要求 DSH `^0.3.0-rc.1`, 开发依赖锁定在 `0.3.0-rc.1`.
 
 web 与 desktop 两个 profile 跑的是同一套 Web 应用, 桌面端只是多起一个 Host 子进程并给 `<html>` 打上平台标记, 所以同一份包在两边通用, 不需要分别构建.
 
@@ -55,4 +57,6 @@ web 与 desktop 两个 profile 跑的是同一套 Web 应用, 桌面端只是多
 
 ## 实现
 
-Client 以 `conversation.composer` 优先级 `-1` 只接管 `kind === 'approval'`; 遇到标准二选一的 `kind === 'plan-review'` 时先登记这次 pending, 再返回 `null` 让原生 `ui-user-questions` 渲染原生审查卡. 插件另注册 `conversation.plan-review.actions` 里的拒绝入口, 按卡片的 `requestKey` 取回 pending 提交答案. 提权拒绝走 Host `rejectMessage/record` 和 `tools/post-execute`; plan 拒绝把描述放进 questions 答案的 `custom`. 审批和审查生命周期仍由原生 waterfall 负责.
+提权审批使用原生 `conversation.approval.card` 工厂, 选择拒绝后才显示留言窗口. 确认时经 `rejectMessage/record` 记录描述, Host 在 `tools/post-execute` 中把它交给模型.
+
+计划审查由原生 `ui-user-questions` 渲染. `conversation.plan-review.actions` 中的拒绝按钮通过 `useSessionStatus` 获取当前请求, 只有会话, 请求和问题都与卡片一致时才显示. 留言作为 Keep planning 答案的 `custom` 交回.

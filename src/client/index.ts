@@ -13,14 +13,14 @@ import {
 } from '../shared.ts'
 import type { ClientContext, RejectMessageRemoteFace } from './context.ts'
 import { en, zh } from './locales.ts'
-import { routeComposerPending } from './plan-pending.ts'
+import { selectApproval } from './pending.ts'
 import { PlanRejectAction } from './PlanRejectAction.tsx'
 import { RejectPanel, setRecordReject } from './RejectPanel.tsx'
 import { injectStyles } from './styles.ts'
 
 const NS = PLUGIN_NAME
 
-export const inject = ['slots', 'locale', 'remote']
+export const inject = ['slots', 'locale', 'remote', 'uiSession.sessionStatus']
 
 function unwrapRecorded(result: Awaited<ReturnType<RejectMessageRemoteFace['record']>>): void {
   if (result.ok === true) return
@@ -39,10 +39,7 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('conversation.composer', () => ctx.slots.register({
     name: 'conversation.composer',
     priority: -1,
-    select: ({ pendingInteraction, sessionId }: {
-      pendingInteraction?: unknown
-      sessionId?: string
-    }) => routeComposerPending(pendingInteraction, sessionId),
+    select: ({ pendingInteraction }: { pendingInteraction?: unknown }) => selectApproval(pendingInteraction),
     locale: NS,
     inject: () => ({
       resolveReason: (reason: Record<string, string>) => ctx.locale.resolveText(reason),

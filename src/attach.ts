@@ -3,7 +3,7 @@
  * 错误结果会把描述插到模型可见 content 开头, 并额外挂一条 additionalContext.
  */
 
-import { createUserMessage, type ContentBlock } from '@deepseek-ai/dsh-llm'
+import { boundContextSummary, createUserMessage, type ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { PostToolDecision, ToolExecution, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import { rewriteEscalationTailBlocks } from './escalation-tail.ts'
 import { formatRejectNote, PLUGIN_NAME } from './shared.ts'
@@ -11,8 +11,7 @@ import type { RejectMessageStore } from './store.ts'
 
 /** 从工具执行里取出会话 id. */
 export function sessionIdOf(exec: Pick<ToolExecution, 'agent'>): string | undefined {
-  const id = exec.agent?.session.id
-  return id === undefined ? undefined : String(id)
+  return exec.agent?.id
 }
 
 /**
@@ -64,7 +63,7 @@ export function attachRejectMessage(
     source: {
       kind: PLUGIN_NAME,
       form: 'notice',
-      summary: `The user rejected ${exec.name}.`,
+      summary: boundContextSummary(`The user rejected ${exec.name}.`),
     },
   })
   const contexts = [...existingContexts(downstream), ...extra === undefined ? [] : [extra]]
