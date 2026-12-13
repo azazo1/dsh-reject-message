@@ -5,6 +5,13 @@ import { STYLE_ATTR, STYLE_ID } from '../shared.ts'
  * 按钮与状态点用原生原子组件, 这里只保留卡片布局和原生没有的部分.
  */
 const CSS_TEXT = `
+.drm-native-approval {
+  display: contents;
+}
+/* 原生提权卡的命令预览: 恢复与拒绝窗口一致的换行和缩进. */
+.drm-native-approval [data-approval-scroll] > div:last-child {
+  white-space: pre-wrap;
+}
 .drm-root {
   display: flex;
   flex-direction: column;

@@ -169,7 +169,7 @@ function RejectFlow({ pending, detail, reason, t, renderFactorySlot }: {
     )
   }
 
-  return renderFactorySlot('conversation.approval.card', {
+  const card = renderFactorySlot('conversation.approval.card', {
     requestKey: pending.key,
     title: reason ?? t('escalation', { toolName: pending.toolName }),
     ...pending.callId === undefined ? {} : { callId: pending.callId },
@@ -177,4 +177,5 @@ function RejectFlow({ pending, detail, reason, t, renderFactorySlot }: {
     onAllow: () => pending.answer('allowed-once'),
     onReject: async () => { setPhase('reject') },
   })
+  return <div className="drm-native-approval">{card}</div>
 }
